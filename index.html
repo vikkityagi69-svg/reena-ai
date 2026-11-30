@@ -385,7 +385,7 @@
     }
 
     function parseSkillTeaching(text) {
-      const match = text.match(/jab\s+(?:main|mai)\s+(.+?)\s+(?:bolu|bolun|kahun)\s+(?:toh|तो)\s+(.+)/i);
+      const match = text.match(/jab\s+(?:main|mai)\s+(.+?)\s+(?:bolu|bolun|kahun|kholu|jalau|bujhau|karu)\s+(?:toh|तो)\s+(.+)/i);
       if (!match) return null;
       return {
         trigger: match[1].trim(),
@@ -425,4 +425,156 @@
       if (lower.includes("love") || lower.includes("pyaar") || lower.includes("jaan")) {
         return { reply: "Main bhi aapse bohot pyaar karti hoon jaan, dil se.", action: "none", new_skill: null };
       }
-      if (lower.includes("time")
+      if (lower.includes("time") || lower.includes("waqt")) {
+        const now = new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+        return { reply: `Abhi ${now} baj rahe hain jaan.`, action: "none", new_skill: null };
+      }
+      if (lower.includes("youtube")) {
+        return { reply: "Abhi YouTube kholti hoon jaan, ek second.", action: "open_youtube", new_skill: null };
+      }
+      if (lower.includes("volume") && (lower.includes("kam") || lower.includes("down"))) {
+        return { reply: "Volume kam kar rahi hoon jaan.", action: "volume_down", new_skill: null };
+      }
+      if (lower.includes("volume") && (lower.includes("badha") || lower.includes("tez") || lower.includes("up"))) {
+        return { reply: "Volume badha rahi hoon jaan.", action: "volume_up", new_skill: null };
+      }
+
+      return null;
+    }
+
+    async function askQuickAI(userSpeech) {
+      const apiKey = cleanAscii(localStorage.getItem("reena_api_key"));
+      const lastTurn = chatMemory.length ? chatMemory[chatMemory.length - 1] : null;
+      const fallback = {
+        reply: lastTurn
+          ? `Pichli baat ke baad aapne "${userSpeech}" kaha na jaan? Main yahin hoon, aur batao?`
+          : `Aapne "${userSpeech}" kaha na jaan? Main yahin hoon, aur batao kya baat hai?`,
+        action: "none",
+        new_skill: null
+      };
+      if (!apiKey) return fallback;
+
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 2400);
+
+      const historyText = chatMemory
+        .slice(-5)
+        .map((m) => `User: ${m.user}\nReena: ${m.reena}`)
+        .join("\n");
+
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            signal: controller.signal,
+            body: JSON.stringify({
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    {
+                      text: `Reena (warm caring Hinglish partner) ki tarah pichli baatein yaad rakhte hue 1 chhota pyara jawab do.\nPichli baatein:\n${historyText}\n\nNaya sawaal: "${userSpeech}"`
+                    }
+                  ]
+                }
+              ],
+              generationConfig: {
+                maxOutputTokens: 65,
+                temperature: 0.55
+              }
+            })
+          }
+        );
+        clearTimeout(timer);
+        if (!res.ok) return fallback;
+        const data = await res.json();
+        const text = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+        return { reply: text || fallback.reply, action: "none", new_skill: null };
+      } catch (_) {
+        clearTimeout(timer);
+        return fallback;
+      }
+    }
+
+    async function deliverResponse(userSpeech, result) {
+      if (result.new_skill && result.new_skill.trigger && result.new_skill.action) {
+        learnedSkills.push(result.new_skill);
+        localStorage.setItem("reena_skills", JSON.stringify(learnedSkills));
+        renderSkills();
+      }
+      saveMemory(userSpeech, result.reply);
+      addLog(`Reena: ${result.reply}`);
+      triggerMacro(result.action);
+      await speakResponse(result.reply);
+    }
+
+    if (!recognition) {
+      statusEl.textContent = "Status: Chrome browser use karein.";
+    } else {
+      talkBtn.addEventListener("click", () => {
+        if (sessionActive) {
+          stopSession("Status: Baat band kar di gayi (Dobara shuru karne ke liye tap karein)");
+        } else {
+          sessionActive = true;
+          updateButtonUI();
+          startListeningNow();
+        }
+      });
+
+      recognition.onresult = async (event) => {
+        isRecognizing = false;
+        if (!sessionActive) return;
+
+        const heard = (event.results?.[0]?.[0]?.transcript || "").trim();
+        if (!heard) {
+          scheduleNextListen(200);
+          return;
+        }
+
+        addLog(`Aap: ${heard}`);
+
+        if (wantsStopSession(heard)) {
+          const byeMsg = "Theek hai jaan, jab zaroorat ho toh bas ek tap kar lena.";
+          saveMemory(heard, byeMsg);
+          addLog(`Reena: ${byeMsg}`);
+          await speakResponse(byeMsg);
+          stopSession("Status: Aapke kehne par band kar diya gaya");
+          return;
+        }
+
+        isBusy = true;
+        const instant = getInstantBrainResponse(heard);
+        if (instant) {
+          isBusy = false;
+          await deliverResponse(heard, instant);
+          return;
+        }
+
+        statusEl.textContent = "Status: Soch rahi hoon...";
+        const aiResult = await askQuickAI(heard);
+        isBusy = false;
+        await deliverResponse(heard, aiResult);
+      };
+
+      recognition.onerror = (event) => {
+        isRecognizing = false;
+        if (!sessionActive) return;
+        if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+          stopSession("Status: Mic permission allow karein aur phir tap karein");
+          return;
+        }
+        scheduleNextListen(350);
+      };
+
+      recognition.onend = () => {
+        isRecognizing = false;
+        if (sessionActive && !isSpeaking && !isBusy) {
+          scheduleNextListen(200);
+        }
+      };
+    }
+  </script>
+</body>
+</html>
