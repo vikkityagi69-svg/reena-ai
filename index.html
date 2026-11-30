@@ -78,9 +78,6 @@
     <h2>Reena AI</h2>
 
     <input type="password" id="geminiKeyInput" placeholder="Gemini API Key (optional)" />
-    <input type="password" id="fishKeyInput" placeholder="Fish Audio API Key" />
-    <input type="text" id="fishModelInput" placeholder="Fish Audio Model ID" />
-    <input type="text" id="proxyUrlInput" placeholder="Cloudflare Worker URL (https://...workers.dev)" />
 
     <button class="secondary" id="saveKeysBtn">Save Karein</button>
     <button id="talkBtn">Reena se Baat Karein</button>
@@ -94,11 +91,7 @@
   <script>
     const talkBtn = document.getElementById("talkBtn");
     const saveKeysBtn = document.getElementById("saveKeysBtn");
-
     const geminiKeyInput = document.getElementById("geminiKeyInput");
-    const fishKeyInput = document.getElementById("fishKeyInput");
-    const fishModelInput = document.getElementById("fishModelInput");
-    const proxyUrlInput = document.getElementById("proxyUrlInput");
 
     const statusEl = document.getElementById("status");
     const logEl = document.getElementById("log");
@@ -106,7 +99,6 @@
 
     const MACRO_WEBHOOK = "https://trigger.macrodroid.com/8ac93efd-b0d7-48e9-85db-1fabf4518688/Reena";
     const GEMINI_MODEL = "gemini-2.5-flash";
-    const DEFAULT_PROXY_URL = "https://flat-shadow-ad00.vikkityagi69.workers.dev";
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
     function cleanAscii(val) {
@@ -114,16 +106,9 @@
     }
 
     geminiKeyInput.value = cleanAscii(localStorage.getItem("reena_api_key") || "");
-    fishKeyInput.value = cleanAscii(localStorage.getItem("reena_fish_key") || "");
-    fishModelInput.value = cleanAscii(localStorage.getItem("reena_fish_model") || "");
-    proxyUrlInput.value = cleanAscii(localStorage.getItem("reena_fish_proxy") || DEFAULT_PROXY_URL);
 
     let learnedSkills = JSON.parse(localStorage.getItem("reena_skills") || "[]");
     let chatMemory = JSON.parse(localStorage.getItem("reena_memory") || "[]");
-
-    const voicePlayer = new Audio();
-    voicePlayer.preload = "auto";
-    let currentBlobUrl = null;
     let availableVoices = [];
 
     let sessionActive = false;
@@ -184,19 +169,8 @@
 
     saveKeysBtn.addEventListener("click", () => {
       const gKey = cleanAscii(geminiKeyInput.value);
-      const fKey = cleanAscii(fishKeyInput.value);
-      const fModel = cleanAscii(fishModelInput.value);
-      const pUrl = cleanAscii(proxyUrlInput.value).replace(/\/+$/, "");
-
       geminiKeyInput.value = gKey;
-      fishKeyInput.value = fKey;
-      fishModelInput.value = fModel;
-      proxyUrlInput.value = pUrl;
-
       localStorage.setItem("reena_api_key", gKey);
-      localStorage.setItem("reena_fish_key", fKey);
-      localStorage.setItem("reena_fish_model", fModel);
-      localStorage.setItem("reena_fish_proxy", pUrl);
       statusEl.textContent = "Status: Settings save ho gayi.";
     });
 
@@ -257,7 +231,6 @@
       if ("speechSynthesis" in window) {
         try { window.speechSynthesis.cancel(); } catch (_) {}
       }
-      try { voicePlayer.pause(); } catch (_) {}
       if (recognition && isRecognizing) {
         try { recognition.stop(); } catch (_) {}
       }
@@ -266,7 +239,7 @@
       statusEl.textContent = reasonText;
     }
 
-    function speakBrowserFallback(text) {
+    function speakBrowser(text) {
       return new Promise((resolve) => {
         if (!("speechSynthesis" in window) || !text) {
           resolve();
@@ -289,24 +262,6 @@
       });
     }
 
-    function playAudioBlob(blob) {
-      return new Promise(async (resolve, reject) => {
-        try {
-          if (currentBlobUrl) {
-            URL.revokeObjectURL(currentBlobUrl);
-          }
-          currentBlobUrl = URL.createObjectURL(blob);
-          voicePlayer.src = currentBlobUrl;
-          voicePlayer.currentTime = 0;
-          voicePlayer.onended = () => resolve();
-          voicePlayer.onerror = () => reject(new Error("Audio play error"));
-          await voicePlayer.play();
-        } catch (err) {
-          reject(err);
-        }
-      });
-    }
-
     async function speakResponse(text) {
       if (!text) return;
       isSpeaking = true;
@@ -316,45 +271,8 @@
         isRecognizing = false;
       }
 
-      const fishKey = cleanAscii(localStorage.getItem("reena_fish_key") || fishKeyInput.value);
-      const modelId = cleanAscii(localStorage.getItem("reena_fish_model") || fishModelInput.value);
-      const proxyUrl = cleanAscii(localStorage.getItem("reena_fish_proxy") || proxyUrlInput.value).replace(/\/+$/, "");
-
-      if (fishKey) {
-        const endpoint = proxyUrl || "https://api.fish.audio/v1/tts";
-        statusEl.textContent = "Status: Reena bol rahi hai...";
-        try {
-          const payload = {
-            text,
-            format: "mp3",
-            latency: "balanced"
-          };
-          if (modelId) payload.reference_id = modelId;
-
-          const res = await fetch(endpoint, {
-            method: "POST",
-            headers: {
-              "Authorization": `Bearer ${fishKey}`,
-              "Content-Type": "application/json",
-              "model": "speech-1.5"
-            },
-            body: JSON.stringify(payload)
-          });
-
-          if (res.ok) {
-            const audioBlob = await res.blob();
-            if (audioBlob && audioBlob.size > 0) {
-              await playAudioBlob(audioBlob);
-              isSpeaking = false;
-              if (sessionActive) scheduleNextListen(200);
-              return;
-            }
-          }
-        } catch (_) {}
-      }
-
       statusEl.textContent = "Status: Reena bol rahi hai...";
-      await speakBrowserFallback(text);
+      await speakBrowser(text);
       isSpeaking = false;
       if (sessionActive) scheduleNextListen(200);
     }
@@ -401,7 +319,6 @@
     function parseAppOrDeviceCommand(userSpeech) {
       const lower = userSpeech.toLowerCase().trim();
 
-      // Kisi bhi app ko band karne ka command: "<app> band karo / close <app>"
       const closeMatch = lower.match(/^(?:close\s+|)(.+?)\s+(?:band\s+karo|band\s+kar|close\s+karo|hatado|hatao)$/i)
         || lower.match(/^close\s+(.+)$/i);
       if (closeMatch) {
@@ -414,7 +331,6 @@
         };
       }
 
-      // Kisi bhi app ko kholne ka command: "<app> kholo / open <app> / <app> chalao"
       const openMatch = lower.match(/^(?:open\s+|)(.+?)\s+(?:kholo|khol|chalao|chala|on\s+karo|open\s+karo)$/i)
         || lower.match(/^open\s+(.+)$/i);
       if (openMatch) {
@@ -586,4 +502,54 @@
         isRecognizing = false;
         if (!sessionActive) return;
 
-        const heard = (event.results?.[0
+        const heard = (event.results?.[0]?.[0]?.transcript || "").trim();
+        if (!heard) {
+          scheduleNextListen(200);
+          return;
+        }
+
+        addLog(`Aap: ${heard}`);
+
+        if (wantsStopSession(heard)) {
+          const byeMsg = "Theek hai jaan, jab zaroorat ho toh bas ek tap kar lena.";
+          saveMemory(heard, byeMsg);
+          addLog(`Reena: ${byeMsg}`);
+          await speakResponse(byeMsg);
+          stopSession("Status: Aapke kehne par band kar diya gaya");
+          return;
+        }
+
+        isBusy = true;
+        const instant = getInstantBrainResponse(heard);
+        if (instant) {
+          isBusy = false;
+          await deliverResponse(heard, instant);
+          return;
+        }
+
+        statusEl.textContent = "Status: Soch rahi hoon...";
+        const aiResult = await askQuickAI(heard);
+        isBusy = false;
+        await deliverResponse(heard, aiResult);
+      };
+
+      recognition.onerror = (event) => {
+        isRecognizing = false;
+        if (!sessionActive) return;
+        if (event.error === "not-allowed" || event.error === "service-not-allowed") {
+          stopSession("Status: Mic permission allow karein aur phir tap karein");
+          return;
+        }
+        scheduleNextListen(350);
+      };
+
+      recognition.onend = () => {
+        isRecognizing = false;
+        if (sessionActive && !isSpeaking && !isBusy) {
+          scheduleNextListen(200);
+        }
+      };
+    }
+  </script>
+</body>
+</html>
