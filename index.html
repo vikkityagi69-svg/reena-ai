@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Reena AI — Dynamic Voice</title>
+  <title>Reena AI — Natural Browser Voice</title>
   <style>
     body {
       font-family: system-ui, sans-serif;
@@ -72,7 +72,7 @@
 </head>
 <body>
   <div class="card">
-    <h2>Reena AI — Dynamic Voice</h2>
+    <h2>Reena AI — Natural Browser Voice</h2>
 
     <input type="password" id="geminiKeyInput" placeholder="Gemini API Key (optional)" />
     <input type="password" id="fishKeyInput" placeholder="Fish Audio API Key" />
@@ -131,12 +131,22 @@
 
     function pickBestVoice() {
       if (!availableVoices.length) loadVoices();
-      return (
-        availableVoices.find((v) => /hi[-_]?IN/i.test(v.lang)) ||
-        availableVoices.find((v) => /en[-_]?IN/i.test(v.lang)) ||
-        availableVoices.find((v) => /female|woman|zira|heera|lekha|aditi/i.test(v.name)) ||
-        null
-      );
+      const nonLocalHindi = availableVoices.find((v) => /hi[-_]?IN/i.test(v.lang) && !v.localService);
+      const anyHindi = availableVoices.find((v) => /hi[-_]?IN/i.test(v.lang));
+      const indianEng = availableVoices.find((v) => /en[-_]?IN/i.test(v.lang));
+      const softFemale = availableVoices.find((v) => /female|woman|google|aditi|lekha|heera|zira/i.test(v.name));
+      return nonLocalHindi || anyHindi || indianEng || softFemale || null;
+    }
+
+    function makeSpeechNatural(rawText) {
+      return (rawText || "")
+        .replace(/\s+/g, " ")
+        .replace(/\bhaan\b/gi, "haan,")
+        .replace(/\bjaan\b/gi, "jaan,")
+        .replace(/\bsuno\b/gi, "suno,")
+        .replace(/\bbatao\b/gi, "batao,")
+        .replace(/,\s*,/g, ",")
+        .trim();
     }
 
     function renderSkills() {
@@ -173,7 +183,7 @@
     function speakNaturalVoice(text) {
       if (!("speechSynthesis" in window) || !text) return;
       window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(text);
+      const utter = new SpeechSynthesisUtterance(makeSpeechNatural(text));
       const chosen = pickBestVoice();
       if (chosen) {
         utter.voice = chosen;
@@ -181,8 +191,9 @@
       } else {
         utter.lang = "hi-IN";
       }
-      utter.rate = 1.02;
-      utter.pitch = 1.18;
+      utter.rate = 0.96;
+      utter.pitch = 1.06;
+      utter.volume = 1.0;
       window.speechSynthesis.speak(utter);
     }
 
@@ -192,11 +203,11 @@
 
       if (!fishKey || !text) {
         speakNaturalVoice(text);
-        statusEl.textContent = "Status: Ready (Device Voice)";
+        statusEl.textContent = "Status: Ready (Browser Voice)";
         return;
       }
 
-      statusEl.textContent = "Status: Fish Audio se awaaz bana rahi hoon...";
+      statusEl.textContent = "Status: Fish Audio try kar rahi hoon...";
 
       try {
         if ("speechSynthesis" in window) window.speechSynthesis.cancel();
@@ -223,14 +234,14 @@
 
         if (!res.ok) {
           speakNaturalVoice(text);
-          statusEl.textContent = `Status: Device Voice (Fish HTTP ${res.status})`;
+          statusEl.textContent = `Status: Browser Voice (Fish HTTP ${res.status})`;
           return;
         }
 
         const audioBlob = await res.blob();
         if (!audioBlob || audioBlob.size === 0) {
           speakNaturalVoice(text);
-          statusEl.textContent = "Status: Device Voice (Empty audio)";
+          statusEl.textContent = "Status: Browser Voice (Empty audio)";
           return;
         }
 
@@ -244,7 +255,7 @@
         statusEl.textContent = "Status: Fish Audio playing";
       } catch (_) {
         speakNaturalVoice(text);
-        statusEl.textContent = "Status: Device Voice (Browser block bypass)";
+        statusEl.textContent = "Status: Browser Voice (Bina kisi app ke active)";
       }
     }
 
@@ -254,7 +265,7 @@
       await speakWithFishAudio(sampleText);
     });
 
-    function triggerMacro(actionName, spokenText = "") {
+    function triggerMacro(actionName = "none", spokenText = "") {
       if (!actionName || actionName === "none") return;
       addLog(`[Action: ${actionName}]`);
       const cleanBase = MACRO_WEBHOOK.replace(/\/+$/, "");
