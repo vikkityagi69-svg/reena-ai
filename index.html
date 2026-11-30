@@ -46,6 +46,7 @@
       margin-top: 10px;
       font-size: 13px;
       color: #9ca3af;
+      word-break: break-word;
     }
     #skillsBox {
       margin-top: 12px;
@@ -103,6 +104,7 @@
     const MACRO_WEBHOOK = "https://trigger.macrodroid.com/8ac93efd-b0d7-48e9-85db-1fabf4518688/Reena";
     const GEMINI_MODEL = "gemini-3.8-flash";
     const FALLBACK_AUDIO = "./reena-voice.mp3_2026_11_30_19_07_00.m4a";
+    const USE_CLIP_FALLBACK = false; // True karne par hi purani clip bajegi
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
     geminiKeyInput.value = localStorage.getItem("reena_api_key") || "";
@@ -141,13 +143,16 @@
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = "hi-IN";
-      utter.rate = 1.1;
+      utter.rate = 1.08;
       utter.pitch = 1.15;
       window.speechSynthesis.speak(utter);
     }
 
-    function playFallback(text) {
-      if (FALLBACK_AUDIO) {
+    function playFallback(text, reason = "") {
+      if (reason) {
+        statusEl.textContent = `Status: Fish fallback (${reason})`;
+      }
+      if (USE_CLIP_FALLBACK && FALLBACK_AUDIO) {
         try {
           if ("speechSynthesis" in window) window.speechSynthesis.cancel();
           voicePlayer.pause();
@@ -161,15 +166,15 @@
     }
 
     async function speakWithFishAudio(text) {
-      const fishKey = localStorage.getItem("reena_fish_key") || fishKeyInput.value.trim();
-      const modelId = localStorage.getItem("reena_fish_model") || fishModelInput.value.trim();
+      const fishKey = (localStorage.getItem("reena_fish_key") || fishKeyInput.value || "").trim();
+      const modelId = (localStorage.getItem("reena_fish_model") || fishModelInput.value || "").trim();
 
       if (!fishKey || !text) {
-        playFallback(text);
+        playFallback(text, !fishKey ? "API key missing" : "empty text");
         return;
       }
 
-      statusEl.textContent = "Status: Awaaz bana rahi hoon...";
+      statusEl.textContent = "Status: Fish Audio se awaaz bana rahi hoon...";
 
       try {
         if ("speechSynthesis" in window) window.speechSynthesis.cancel();
@@ -195,13 +200,18 @@
         });
 
         if (!res.ok) {
-          playFallback(text);
+          let errDetail = `HTTP ${res.status}`;
+          try {
+            const errJson = await res.json();
+            if (errJson?.message) errDetail += ` - ${errJson.message}`;
+          } catch (_) {}
+          playFallback(text, errDetail);
           return;
         }
 
         const audioBlob = await res.blob();
         if (!audioBlob || audioBlob.size === 0) {
-          playFallback(text);
+          playFallback(text, "empty audio");
           return;
         }
 
@@ -212,8 +222,9 @@
         voicePlayer.src = currentBlobUrl;
         voicePlayer.currentTime = 0;
         await voicePlayer.play();
-      } catch (_) {
-        playFallback(text);
+        statusEl.textContent = "Status: Fish Audio playing";
+      } catch (err) {
+        playFallback(text, err?.message || "network/playback error");
       }
     }
 
@@ -221,7 +232,6 @@
       const sampleText = "Haan ji jaan, main aa gayi. Ab aapke har sawaal ka jawab naye shabdon mein doongi.";
       addLog(`Reena: ${sampleText}`);
       await speakWithFishAudio(sampleText);
-      statusEl.textContent = "Status: Ready";
     });
 
     function triggerMacro(actionName) {
@@ -301,7 +311,6 @@
       addLog(`Reena: ${result.reply}`);
       triggerMacro(result.action);
       await speakWithFishAudio(result.reply);
-      statusEl.textContent = "Status: Ready";
     }
 
     async function askQuickAI(userSpeech) {
