@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Reena AI — Instant</title>
+  <title>Reena AI — Updated</title>
   <style>
     body {
       font-family: system-ui, sans-serif;
@@ -71,7 +71,7 @@
 </head>
 <body>
   <div class="card">
-    <h2>Reena AI — Instant</h2>
+    <h2>Reena AI — Updated</h2>
 
     <input type="password" id="apiKeyInput" placeholder="Gemini API Key (optional)" />
     <button class="secondary" id="saveKeyBtn">API Key Save Karein</button>
@@ -80,7 +80,7 @@
     <div id="status">Status: Ready</div>
 
     <div id="skillsBox">Seekhi hui Skills: Abhi koi custom skill nahi hai.</div>
-    <div id="log">Reena: Haan ji jaan, main turant ready hoon. Boliye?</div>
+    <div id="log">Reena: Haan ji jaan, main ready hoon. Boliye aaj kya karna hai?</div>
   </div>
 
   <script>
@@ -91,7 +91,7 @@
     const logEl = document.getElementById("log");
     const skillsBox = document.getElementById("skillsBox");
 
-    const MACRO_WEBHOOK = "https://trigger.macrodroid.com/YOUR_ID/voice_cmd";
+    const MACRO_WEBHOOK = "https://trigger.macrodroid.com/8ac93efd-b0d7-48e9-85db-1fabf4518688/";
     const MODEL = "gemini-3.8-flash";
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -123,7 +123,7 @@
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = "hi-IN";
-      utter.rate = 1.2;
+      utter.rate = 1.15;
       utter.pitch = 1.08;
       window.speechSynthesis.speak(utter);
     }
@@ -131,7 +131,8 @@
     function triggerMacro(actionName) {
       if (!actionName || actionName === "none") return;
       addLog(`[Action: ${actionName}]`);
-      fetch(`${MACRO_WEBHOOK}?cmd=${encodeURIComponent(actionName)}`, {
+      const cleanBase = MACRO_WEBHOOK.replace(/\/+$/, "");
+      fetch(`${cleanBase}/?cmd=${encodeURIComponent(actionName)}`, {
         method: "GET",
         mode: "no-cors"
       }).catch(() => {});
@@ -149,7 +150,6 @@
     function getInstantBrainResponse(userSpeech) {
       const lower = userSpeech.toLowerCase().trim();
 
-      // 1. Seekhi hui skill turant
       const skill = learnedSkills.find(
         (s) => s.trigger && lower.includes(s.trigger.toLowerCase())
       );
@@ -161,7 +161,6 @@
         };
       }
 
-      // 2. Nayi skill sikhana
       const taught = parseSkillTeaching(userSpeech);
       if (taught) {
         return {
@@ -171,7 +170,6 @@
         };
       }
 
-      // 3. Common baatein aur commands
       if (lower.includes("kaisi ho") || lower.includes("kaise ho")) {
         return { reply: "Main bilkul mast hoon jaan, aap bataiye?", action: "none", new_skill: null };
       }
@@ -210,7 +208,7 @@
       statusEl.textContent = "Status: Ready";
     }
 
-    async function askUltraFastAI(userSpeech) {
+    async function askQuickAI(userSpeech) {
       const apiKey = localStorage.getItem("reena_api_key");
       const fallback = {
         reply: "Main sun rahi hoon jaan, bolo na kya chahiye?",
@@ -220,7 +218,7 @@
       if (!apiKey) return fallback;
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 900);
+      const timer = setTimeout(() => controller.abort(), 1200);
 
       try {
         const res = await fetch(
@@ -241,8 +239,8 @@
                 }
               ],
               generationConfig: {
-                maxOutputTokens: 45,
-                temperature: 0.3
+                maxOutputTokens: 50,
+                temperature: 0.4
               }
             })
           }
@@ -280,8 +278,8 @@
           return;
         }
 
-        statusEl.textContent = "Status: Instant reply...";
-        const aiResult = await askUltraFastAI(heard);
+        statusEl.textContent = "Status: Soch rahi hoon...";
+        const aiResult = await askQuickAI(heard);
         deliverResponse(aiResult);
       };
 
