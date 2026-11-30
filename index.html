@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Reena AI — Updated</title>
+  <title>Reena AI — Custom Voice</title>
   <style>
     body {
       font-family: system-ui, sans-serif;
@@ -71,10 +71,11 @@
 </head>
 <body>
   <div class="card">
-    <h2>Reena AI — Updated</h2>
+    <h2>Reena AI — Custom Voice</h2>
 
     <input type="password" id="apiKeyInput" placeholder="Gemini API Key (optional)" />
     <button class="secondary" id="saveKeyBtn">API Key Save Karein</button>
+    <button class="secondary" id="testVoiceBtn">Awaaz Test Karein</button>
 
     <button id="talkBtn">Reena se Baat Karein</button>
     <div id="status">Status: Ready</div>
@@ -86,6 +87,7 @@
   <script>
     const talkBtn = document.getElementById("talkBtn");
     const saveKeyBtn = document.getElementById("saveKeyBtn");
+    const testVoiceBtn = document.getElementById("testVoiceBtn");
     const apiKeyInput = document.getElementById("apiKeyInput");
     const statusEl = document.getElementById("status");
     const logEl = document.getElementById("log");
@@ -95,8 +97,13 @@
     const MODEL = "gemini-3.8-flash";
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
+    // Upload ki hui audio file ka exact naam
+    const VOICE_FILE = "./reena-voice.mp3_2026_11_30_19_07_00.m4a";
+
     apiKeyInput.value = localStorage.getItem("reena_api_key") || "";
     let learnedSkills = JSON.parse(localStorage.getItem("reena_skills") || "[]");
+    const voicePlayer = new Audio();
+    voicePlayer.preload = "auto";
 
     function renderSkills() {
       if (learnedSkills.length === 0) {
@@ -118,15 +125,36 @@
       logEl.textContent = `${line}\n${logEl.textContent}`;
     }
 
-    function speak(text) {
+    function speakFallback(text) {
       if (!("speechSynthesis" in window) || !text) return;
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = "hi-IN";
       utter.rate = 1.15;
-      utter.pitch = 1.08;
+      utter.pitch = 1.12;
       window.speechSynthesis.speak(utter);
     }
+
+    function playReenaVoice(text) {
+      if (!VOICE_FILE) {
+        speakFallback(text);
+        return;
+      }
+      try {
+        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+        voicePlayer.pause();
+        voicePlayer.currentTime = 0;
+        voicePlayer.src = VOICE_FILE;
+        voicePlayer.play().catch(() => speakFallback(text));
+      } catch (_) {
+        speakFallback(text);
+      }
+    }
+
+    testVoiceBtn.addEventListener("click", () => {
+      statusEl.textContent = "Status: Awaaz chala rahi hoon...";
+      playReenaVoice("Haan ji jaan, main aa gayi.");
+    });
 
     function triggerMacro(actionName) {
       if (!actionName || actionName === "none") return;
@@ -203,7 +231,7 @@
         renderSkills();
       }
       addLog(`Reena: ${result.reply}`);
-      speak(result.reply);
+      playReenaVoice(result.reply);
       triggerMacro(result.action);
       statusEl.textContent = "Status: Ready";
     }
