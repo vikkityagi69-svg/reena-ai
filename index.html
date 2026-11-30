@@ -91,7 +91,7 @@
     const logEl = document.getElementById("log");
     const skillsBox = document.getElementById("skillsBox");
 
-    const MACRO_WEBHOOK = "https://trigger.macrodroid.com/8ac93efd-b0d7-48e9-85db-1fabf4518688/";
+    const MACRO_WEBHOOK = "https://trigger.macrodroid.com/8ac93efd-b0d7-48e9-85db-1fabf4518688/Reena";
     const MODEL = "gemini-3.8-flash";
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -132,7 +132,7 @@
       if (!actionName || actionName === "none") return;
       addLog(`[Action: ${actionName}]`);
       const cleanBase = MACRO_WEBHOOK.replace(/\/+$/, "");
-      fetch(`${cleanBase}/?cmd=${encodeURIComponent(actionName)}`, {
+      fetch(`${cleanBase}?cmd=${encodeURIComponent(actionName)}`, {
         method: "GET",
         mode: "no-cors"
       }).catch(() => {});
