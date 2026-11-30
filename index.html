@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Reena AI — Natural Browser Voice</title>
+  <title>Reena AI</title>
   <style>
     body {
       font-family: system-ui, sans-serif;
@@ -39,6 +39,9 @@
       border: none;
       cursor: pointer;
     }
+    button.active {
+      background: #16a34a;
+    }
     button.secondary {
       background: #2563eb;
     }
@@ -62,8 +65,8 @@
       padding: 12px;
       background: #111318;
       border-radius: 8px;
-      min-height: 160px;
-      max-height: 320px;
+      min-height: 180px;
+      max-height: 340px;
       overflow-y: auto;
       white-space: pre-line;
       line-height: 1.5;
@@ -72,30 +75,30 @@
 </head>
 <body>
   <div class="card">
-    <h2>Reena AI — Natural Browser Voice</h2>
+    <h2>Reena AI</h2>
 
     <input type="password" id="geminiKeyInput" placeholder="Gemini API Key (optional)" />
     <input type="password" id="fishKeyInput" placeholder="Fish Audio API Key" />
     <input type="text" id="fishModelInput" placeholder="Fish Audio Model ID" />
+    <input type="text" id="proxyUrlInput" placeholder="Cloudflare Worker URL (https://...workers.dev)" />
 
-    <button class="secondary" id="saveKeysBtn">Keys & Model Save Karein</button>
-    <button class="secondary" id="testVoiceBtn">Awaaz Test Karein</button>
-
+    <button class="secondary" id="saveKeysBtn">Save Karein</button>
     <button id="talkBtn">Reena se Baat Karein</button>
-    <div id="status">Status: Ready</div>
+
+    <div id="status">Status: Band (Ek tap se shuru karein)</div>
 
     <div id="skillsBox">Seekhi hui Skills: Abhi koi custom skill nahi hai.</div>
-    <div id="log">Reena: Haan ji jaan, main ready hoon. Boliye aaj kya karna hai?</div>
+    <div id="log">Reena: Haan ji jaan, main ready hoon. Ek tap kijiye aur jab tak aap kahenge, main saath hoon.</div>
   </div>
 
   <script>
     const talkBtn = document.getElementById("talkBtn");
     const saveKeysBtn = document.getElementById("saveKeysBtn");
-    const testVoiceBtn = document.getElementById("testVoiceBtn");
 
     const geminiKeyInput = document.getElementById("geminiKeyInput");
     const fishKeyInput = document.getElementById("fishKeyInput");
     const fishModelInput = document.getElementById("fishModelInput");
+    const proxyUrlInput = document.getElementById("proxyUrlInput");
 
     const statusEl = document.getElementById("status");
     const logEl = document.getElementById("log");
@@ -103,6 +106,7 @@
 
     const MACRO_WEBHOOK = "https://trigger.macrodroid.com/8ac93efd-b0d7-48e9-85db-1fabf4518688/Reena";
     const GEMINI_MODEL = "gemini-3.8-flash";
+    const DEFAULT_PROXY_URL = "https://flat-shadow-ad00.vikkityagi69.workers.dev";
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
     function cleanAscii(val) {
@@ -112,12 +116,20 @@
     geminiKeyInput.value = cleanAscii(localStorage.getItem("reena_api_key") || "");
     fishKeyInput.value = cleanAscii(localStorage.getItem("reena_fish_key") || "");
     fishModelInput.value = cleanAscii(localStorage.getItem("reena_fish_model") || "");
+    proxyUrlInput.value = cleanAscii(localStorage.getItem("reena_fish_proxy") || DEFAULT_PROXY_URL);
 
     let learnedSkills = JSON.parse(localStorage.getItem("reena_skills") || "[]");
     const voicePlayer = new Audio();
     voicePlayer.preload = "auto";
     let currentBlobUrl = null;
     let availableVoices = [];
+
+    // Continuous session state: jab tak user stop na kare, true rahega
+    let sessionActive = false;
+    let isSpeaking = false;
+    let isBusy = false;
+    let isRecognizing = false;
+    let restartTimer = null;
 
     function loadVoices() {
       if ("speechSynthesis" in window) {
@@ -131,11 +143,12 @@
 
     function pickBestVoice() {
       if (!availableVoices.length) loadVoices();
-      const nonLocalHindi = availableVoices.find((v) => /hi[-_]?IN/i.test(v.lang) && !v.localService);
-      const anyHindi = availableVoices.find((v) => /hi[-_]?IN/i.test(v.lang));
-      const indianEng = availableVoices.find((v) => /en[-_]?IN/i.test(v.lang));
-      const softFemale = availableVoices.find((v) => /female|woman|google|aditi|lekha|heera|zira/i.test(v.name));
-      return nonLocalHindi || anyHindi || indianEng || softFemale || null;
+      return (
+        availableVoices.find((v) => /hi[-_]?IN/i.test(v.lang) && !v.localService) ||
+        availableVoices.find((v) => /hi[-_]?IN/i.test(v.lang)) ||
+        availableVoices.find((v) => /en[-_]?IN/i.test(v.lang)) ||
+        null
+      );
     }
 
     function makeSpeechNatural(rawText) {
@@ -164,15 +177,18 @@
       const gKey = cleanAscii(geminiKeyInput.value);
       const fKey = cleanAscii(fishKeyInput.value);
       const fModel = cleanAscii(fishModelInput.value);
+      const pUrl = cleanAscii(proxyUrlInput.value).replace(/\/+$/, "");
 
       geminiKeyInput.value = gKey;
       fishKeyInput.value = fKey;
       fishModelInput.value = fModel;
+      proxyUrlInput.value = pUrl;
 
       localStorage.setItem("reena_api_key", gKey);
       localStorage.setItem("reena_fish_key", fKey);
       localStorage.setItem("reena_fish_model", fModel);
-      statusEl.textContent = "Status: Keys & Model ID save ho gaye.";
+      localStorage.setItem("reena_fish_proxy", pUrl);
+      statusEl.textContent = "Status: Settings save ho gayi.";
     });
 
     function addLog(line) {
@@ -180,100 +196,156 @@
       logEl.scrollTop = logEl.scrollHeight;
     }
 
-    function speakNaturalVoice(text) {
-      if (!("speechSynthesis" in window) || !text) return;
-      window.speechSynthesis.cancel();
-      const utter = new SpeechSynthesisUtterance(makeSpeechNatural(text));
-      const chosen = pickBestVoice();
-      if (chosen) {
-        utter.voice = chosen;
-        utter.lang = chosen.lang;
+    function updateButtonUI() {
+      if (sessionActive) {
+        talkBtn.textContent = "Baat Band Karein (Active)";
+        talkBtn.classList.add("active");
       } else {
-        utter.lang = "hi-IN";
+        talkBtn.textContent = "Reena se Baat Karein";
+        talkBtn.classList.remove("active");
       }
-      utter.rate = 0.96;
-      utter.pitch = 1.06;
-      utter.volume = 1.0;
-      window.speechSynthesis.speak(utter);
     }
 
-    async function speakWithFishAudio(text) {
+    const recognition = SpeechRecognition ? new SpeechRecognition() : null;
+    if (recognition) {
+      recognition.lang = "en-IN";
+      recognition.interimResults = false;
+      recognition.continuous = false;
+    }
+
+    function clearRestartTimer() {
+      if (restartTimer) {
+        clearTimeout(restartTimer);
+        restartTimer = null;
+      }
+    }
+
+    function startListeningNow() {
+      if (!recognition || !sessionActive || isSpeaking || isBusy || isRecognizing) return;
+      clearRestartTimer();
+      try {
+        recognition.start();
+        isRecognizing = true;
+        statusEl.textContent = "Status: Sun rahi hoon... (Bolte rahein)";
+      } catch (_) {
+        scheduleNextListen(350);
+      }
+    }
+
+    function scheduleNextListen(delay = 250) {
+      clearRestartTimer();
+      if (!sessionActive || isSpeaking || isBusy) return;
+      restartTimer = setTimeout(() => {
+        startListeningNow();
+      }, delay);
+    }
+
+    function stopSession(reasonText = "Status: Band kar diya gaya") {
+      sessionActive = false;
+      isBusy = false;
+      isSpeaking = false;
+      clearRestartTimer();
+      if ("speechSynthesis" in window) {
+        try { window.speechSynthesis.cancel(); } catch (_) {}
+      }
+      try { voicePlayer.pause(); } catch (_) {}
+      if (recognition && isRecognizing) {
+        try { recognition.stop(); } catch (_) {}
+      }
+      isRecognizing = false;
+      updateButtonUI();
+      statusEl.textContent = reasonText;
+    }
+
+    function speakBrowserFallback(text) {
+      return new Promise((resolve) => {
+        if (!("speechSynthesis" in window) || !text) {
+          resolve();
+          return;
+        }
+        window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(makeSpeechNatural(text));
+        const chosen = pickBestVoice();
+        if (chosen) {
+          utter.voice = chosen;
+          utter.lang = chosen.lang;
+        } else {
+          utter.lang = "hi-IN";
+        }
+        utter.rate = 0.96;
+        utter.pitch = 1.06;
+        utter.onend = () => resolve();
+        utter.onerror = () => resolve();
+        window.speechSynthesis.speak(utter);
+      });
+    }
+
+    function playAudioBlob(blob) {
+      return new Promise(async (resolve, reject) => {
+        try {
+          if (currentBlobUrl) {
+            URL.revokeObjectURL(currentBlobUrl);
+          }
+          currentBlobUrl = URL.createObjectURL(blob);
+          voicePlayer.src = currentBlobUrl;
+          voicePlayer.currentTime = 0;
+          voicePlayer.onended = () => resolve();
+          voicePlayer.onerror = () => reject(new Error("Audio play error"));
+          await voicePlayer.play();
+        } catch (err) {
+          reject(err);
+        }
+      });
+    }
+
+    async function speakResponse(text) {
+      if (!text) return;
+      isSpeaking = true;
+      clearRestartTimer();
+      if (recognition && isRecognizing) {
+        try { recognition.stop(); } catch (_) {}
+        isRecognizing = false;
+      }
+
       const fishKey = cleanAscii(localStorage.getItem("reena_fish_key") || fishKeyInput.value);
       const modelId = cleanAscii(localStorage.getItem("reena_fish_model") || fishModelInput.value);
+      const proxyUrl = cleanAscii(localStorage.getItem("reena_fish_proxy") || proxyUrlInput.value).replace(/\/+$/, "");
 
-      if (!fishKey || !text) {
-        speakNaturalVoice(text);
-        statusEl.textContent = "Status: Ready (Browser Voice)";
-        return;
-      }
+      if (fishKey) {
+        const endpoint = proxyUrl || "https://api.fish.audio/v1/tts";
+        statusEl.textContent = "Status: Reena bol rahi hai...";
+        try {
+          const payload = {
+            text,
+            format: "mp3",
+            latency: "balanced"
+          };
+          if (modelId) payload.reference_id = modelId;
 
-      statusEl.textContent = "Status: Fish Audio try kar rahi hoon...";
-
-      try {
-        if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-        voicePlayer.pause();
-
-        const payload = {
-          text,
-          format: "mp3",
-          latency: "balanced"
-        };
-        if (modelId) {
-          payload.reference_id = modelId;
-        }
-
-        const res = await fetch("https://api.fish.audio/v1/tts", {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${fishKey}`,
-            "Content-Type": "application/json",
-            "model": "speech-1.5"
-          },
-          body: JSON.stringify(payload)
-        });
-
-        if (!res.ok) {
-          speakNaturalVoice(text);
-          statusEl.textContent = `Status: Browser Voice (Fish HTTP ${res.status})`;
-          return;
-        }
-
-        const audioBlob = await res.blob();
-        if (!audioBlob || audioBlob.size === 0) {
-          speakNaturalVoice(text);
-          statusEl.textContent = "Status: Browser Voice (Empty audio)";
-          return;
-        }
-
-        if (currentBlobUrl) {
-          URL.revokeObjectURL(currentBlobUrl);
-        }
-        currentBlobUrl = URL.createObjectURL(audioBlob);
-        voicePlayer.src = currentBlobUrl;
-        voicePlayer.currentTime = 0;
-        await voicePlayer.play();
-        statusEl.textContent = "Status: Fish Audio playing";
-      } catch (_) {
-        speakNaturalVoice(text);
-        statusEl.textContent = "Status: Browser Voice (Bina kisi app ke active)";
-      }
-    }
-
-    testVoiceBtn.addEventListener("click", async () => {
-      const sampleText = "Haan ji jaan, main aa gayi. Ab aapke har sawaal ka jawab naye shabdon mein doongi.";
-      addLog(`Reena: ${sampleText}`);
-      await speakWithFishAudio(sampleText);
-    });
-
-    function triggerMacro(actionName = "none", spokenText = "") {
-      if (!actionName || actionName === "none") return;
-      addLog(`[Action: ${actionName}]`);
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: {
+              "Authorization": `Bearer ${fishKey}`, "Content-Type": "application/json", "model": "speech-1.5" }, body: JSON.stringify(payload) });  if (res.ok) { const audioBlob = await res.blob(); if (audioBlob && audioBlob.size > 0) { await playAudioBlob(audioBlob); isSpeaking = false; if (sessionActive) scheduleNextListen(200); return; } } } catch (_) {} }  statusEl.textContent = "Status: Reena bol rahi hai..."; await speakBrowserFallback(text); isSpeaking = false; if (sessionActive) scheduleNextListen(200); }  function triggerMacro(actionName) { if (!actionName \vert{}\vert{} actionName === "none") return; addLog(`[Action: ${actionName}]`);
       const cleanBase = MACRO_WEBHOOK.replace(/\/+$/, "");
-      const query = `cmd=${encodeURIComponent(actionName)}&text=${encodeURIComponent(spokenText)}`;
-      fetch(`${cleanBase}?${query}`, {
+      fetch(`${cleanBase}?cmd=${encodeURIComponent(actionName)}`, {
         method: "GET",
         mode: "no-cors"
       }).catch(() => {});
+    }
+
+    function wantsStopSession(text) {
+      const t = (text || "").toLowerCase().trim();
+      return (
+        t === "bas" ||
+        t === "bas reena" ||
+        t === "band karo" ||
+        t === "band ho jao" ||
+        t === "baat band karo" ||
+        t === "stop" ||
+        t === "stop listening" ||
+        t.includes("band ho ja") ||
+        t.includes("baat band")
+      );
     }
 
     function parseSkillTeaching(text) {
@@ -334,17 +406,6 @@
       return null;
     }
 
-    async function deliverResponse(result) {
-      if (result.new_skill && result.new_skill.trigger && result.new_skill.action) {
-        learnedSkills.push(result.new_skill);
-        localStorage.setItem("reena_skills", JSON.stringify(learnedSkills));
-        renderSkills();
-      }
-      addLog(`Reena: ${result.reply}`);
-      triggerMacro(result.action, result.reply);
-      await speakWithFishAudio(result.reply);
-    }
-
     async function askQuickAI(userSpeech) {
       const apiKey = cleanAscii(localStorage.getItem("reena_api_key"));
       const fallback = {
@@ -355,7 +416,7 @@
       if (!apiKey) return fallback;
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 1800);
+      const timer = setTimeout(() => controller.abort(), 2200);
 
       try {
         const res = await fetch(
@@ -370,60 +431,32 @@
                   role: "user",
                   parts: [
                     {
-                      text: `Reena (warm caring Hinglish partner) ki tarah sawaal ke hisaab se naye shabdon mein 1 chhota pyara jawab do. User: "${userSpeech}"`
-                    }
-                  ]
-                }
-              ],
-              generationConfig: {
-                maxOutputTokens: 55,
-                temperature: 0.5
-              }
-            })
-          }
-        );
-        clearTimeout(timer);
-        if (!res.ok) return fallback;
-        const data = await res.json();
-        const text = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
-        return { reply: text || fallback.reply, action: "none", new_skill: null };
-      } catch (_) {
-        clearTimeout(timer);
-        return fallback;
-      }
+                      text: `Reena (warm caring Hinglish partner) ki tarah sawaal ke hisaab se 1 chhota pyara jawab do. User: "${userSpeech}"` } ] } ], generationConfig: { maxOutputTokens: 55, temperature: 0.5 } }) } ); clearTimeout(timer); if (!res.ok) return fallback; const data = await res.json(); const text = (data?.candidates?.[0]?.content?.parts?.[0]?.text \vert{}\vert{} "").trim(); return { reply: text \vert{}\vert{} fallback.reply, action: "none", new_skill: null }; } catch (_) { clearTimeout(timer); return fallback; } }  async function deliverResponse(result) { if (result.new_skill && result.new_skill.trigger && result.new_skill.action) { learnedSkills.push(result.new_skill); localStorage.setItem("reena_skills", JSON.stringify(learnedSkills)); renderSkills(); } addLog(`Reena: ${result.reply}`);
+      triggerMacro(result.action);
+      await speakResponse(result.reply);
     }
 
-    if (!SpeechRecognition) {
+    if (!recognition) {
       statusEl.textContent = "Status: Chrome browser use karein.";
     } else {
-      const recognition = new SpeechRecognition();
-      recognition.lang = "en-IN";
-      recognition.interimResults = false;
-
       talkBtn.addEventListener("click", () => {
-        statusEl.textContent = "Status: Sun rahi hoon...";
-        recognition.start();
+        if (sessionActive) {
+          stopSession("Status: Baat band kar di gayi (Dobara shuru karne ke liye tap karein)");
+        } else {
+          sessionActive = true;
+          updateButtonUI();
+          startListeningNow();
+        }
       });
 
       recognition.onresult = async (event) => {
-        const heard = event.results[0][0].transcript;
-        addLog(`Aap: ${heard}`);
+        isRecognizing = false;
+        if (!sessionActive) return;
 
-        const instant = getInstantBrainResponse(heard);
-        if (instant) {
-          await deliverResponse(instant);
+        const heard = (event.results?.[0]?.[0]?.transcript || "").trim();
+        if (!heard) {
+          scheduleNextListen(200);
           return;
         }
 
-        statusEl.textContent = "Status: Soch rahi hoon...";
-        const aiResult = await askQuickAI(heard);
-        await deliverResponse(aiResult);
-      };
-
-      recognition.onerror = (event) => {
-        statusEl.textContent = `Status: Mic error (${event.error})`;
-      };
-    }
-  </script>
-</body>
-</html>
+        addLog(`A
