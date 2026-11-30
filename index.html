@@ -92,7 +92,7 @@
     const skillsBox = document.getElementById("skillsBox");
 
     const MACRO_WEBHOOK = "https://trigger.macrodroid.com/YOUR_ID/voice_cmd";
-    const MODELS = ["gemini-3.8-flash", "gemini-2.5-flash"];
+    const MODELS = ["gemini-3.8-flash"];
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
     apiKeyInput.value = localStorage.getItem("reena_api_key") || "";
@@ -181,8 +181,15 @@
           new_skill: null
         };
       }
+      if (lower.includes("hello") || lower.includes("hi")) {
+        return {
+          reply: "Hi jaan, bolo na kya baat karni hai?",
+          action: "none",
+          new_skill: null
+        };
+      }
       return {
-        reply: "Abhi server par thoda load zyada hai jaan, par main yahin hoon. Ek baar aur boliye na.",
+        reply: "Main yahin hoon jaan, abhi network ya server thoda slow hai—ek baar aur boliye na.",
         action: "none",
         new_skill: null
       };
@@ -258,7 +265,7 @@ Sirf valid JSON return karo is format mein:
       for (const modelName of MODELS) {
         for (let attempt = 1; attempt <= 2; attempt++) {
           try {
-            statusEl.textContent = `Status: Reena soch rahi hai (${modelName})...`;
+            statusEl.textContent = "Status: Reena soch rahi hai...";
             return await callModelOnce(modelName, apiKey, fullPrompt);
           } catch (err) {
             const busy =
@@ -266,12 +273,14 @@ Sirf valid JSON return karo is format mein:
               err.status === 503 ||
               /high demand|overloaded|quota|unavailable/i.test(err.message);
 
-            if (!busy) {
-              throw err;
-            }
-            if (attempt < 2) {
+            if (busy && attempt < 2) {
               await wait(1200);
+              continue;
             }
+            if (busy) {
+              return offlineFriendlyFallback(userSpeech);
+            }
+            throw err;
           }
         }
       }
