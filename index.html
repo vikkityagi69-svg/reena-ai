@@ -103,8 +103,6 @@
 
     const MACRO_WEBHOOK = "https://trigger.macrodroid.com/8ac93efd-b0d7-48e9-85db-1fabf4518688/Reena";
     const GEMINI_MODEL = "gemini-3.8-flash";
-    const FALLBACK_AUDIO = "./reena-voice.mp3_2026_11_30_19_07_00.m4a";
-    const USE_CLIP_FALLBACK = false;
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
     function cleanAscii(val) {
@@ -119,6 +117,27 @@
     const voicePlayer = new Audio();
     voicePlayer.preload = "auto";
     let currentBlobUrl = null;
+    let availableVoices = [];
+
+    function loadVoices() {
+      if ("speechSynthesis" in window) {
+        availableVoices = window.speechSynthesis.getVoices() || [];
+      }
+    }
+    loadVoices();
+    if ("speechSynthesis" in window) {
+      window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+
+    function pickBestVoice() {
+      if (!availableVoices.length) loadVoices();
+      return (
+        availableVoices.find((v) => /hi[-_]?IN/i.test(v.lang)) ||
+        availableVoices.find((v) => /en[-_]?IN/i.test(v.lang)) ||
+        availableVoices.find((v) => /female|woman|zira|heera|lekha|aditi/i.test(v.name)) ||
+        null
+      );
+    }
 
     function renderSkills() {
       if (learnedSkills.length === 0) {
@@ -143,7 +162,7 @@
       localStorage.setItem("reena_api_key", gKey);
       localStorage.setItem("reena_fish_key", fKey);
       localStorage.setItem("reena_fish_model", fModel);
-      statusEl.textContent = "Status: Keys & Model ID clean karke save ho gaye.";
+      statusEl.textContent = "Status: Keys & Model ID save ho gaye.";
     });
 
     function addLog(line) {
@@ -151,31 +170,20 @@
       logEl.scrollTop = logEl.scrollHeight;
     }
 
-    function speakBrowserTTS(text) {
+    function speakNaturalVoice(text) {
       if (!("speechSynthesis" in window) || !text) return;
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
-      utter.lang = "hi-IN";
-      utter.rate = 1.08;
-      utter.pitch = 1.15;
+      const chosen = pickBestVoice();
+      if (chosen) {
+        utter.voice = chosen;
+        utter.lang = chosen.lang;
+      } else {
+        utter.lang = "hi-IN";
+      }
+      utter.rate = 1.02;
+      utter.pitch = 1.18;
       window.speechSynthesis.speak(utter);
-    }
-
-    function playFallback(text, reason = "") {
-      if (reason) {
-        statusEl.textContent = `Status: Fallback (${reason})`;
-      }
-      if (USE_CLIP_FALLBACK && FALLBACK_AUDIO) {
-        try {
-          if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-          voicePlayer.pause();
-          voicePlayer.currentTime = 0;
-          voicePlayer.src = FALLBACK_AUDIO;
-          voicePlayer.play().catch(() => speakBrowserTTS(text));
-          return;
-        } catch (_) {}
-      }
-      speakBrowserTTS(text);
     }
 
     async function speakWithFishAudio(text) {
@@ -183,7 +191,8 @@
       const modelId = cleanAscii(localStorage.getItem("reena_fish_model") || fishModelInput.value);
 
       if (!fishKey || !text) {
-        playFallback(text, !fishKey ? "API key missing" : "empty text");
+        speakNaturalVoice(text);
+        statusEl.textContent = "Status: Ready (Device Voice)";
         return;
       }
 
@@ -213,18 +222,15 @@
         });
 
         if (!res.ok) {
-          let errDetail = `HTTP ${res.status}`;
-          try {
-            const errJson = await res.json();
-            if (errJson?.message) errDetail += ` - ${errJson.message}`;
-          } catch (_) {}
-          playFallback(text, errDetail);
+          speakNaturalVoice(text);
+          statusEl.textContent = `Status: Device Voice (Fish HTTP ${res.status})`;
           return;
         }
 
         const audioBlob = await res.blob();
         if (!audioBlob || audioBlob.size === 0) {
-          playFallback(text, "empty audio");
+          speakNaturalVoice(text);
+          statusEl.textContent = "Status: Device Voice (Empty audio)";
           return;
         }
 
@@ -236,8 +242,9 @@
         voicePlayer.currentTime = 0;
         await voicePlayer.play();
         statusEl.textContent = "Status: Fish Audio playing";
-      } catch (err) {
-        playFallback(text, err?.message || "network/playback error");
+      } catch (_) {
+        speakNaturalVoice(text);
+        statusEl.textContent = "Status: Device Voice (Browser block bypass)";
       }
     }
 
@@ -247,11 +254,12 @@
       await speakWithFishAudio(sampleText);
     });
 
-    function triggerMacro(actionName) {
+    function triggerMacro(actionName, spokenText = "") {
       if (!actionName || actionName === "none") return;
       addLog(`[Action: ${actionName}]`);
       const cleanBase = MACRO_WEBHOOK.replace(/\/+$/, "");
-      fetch(`${cleanBase}?cmd=${encodeURIComponent(actionName)}`, {
+      const query = `cmd=${encodeURIComponent(actionName)}&text=${encodeURIComponent(spokenText)}`;
+      fetch(`${cleanBase}?${query}`, {
         method: "GET",
         mode: "no-cors"
       }).catch(() => {});
@@ -322,7 +330,7 @@
         renderSkills();
       }
       addLog(`Reena: ${result.reply}`);
-      triggerMacro(result.action);
+      triggerMacro(result.action, result.reply);
       await speakWithFishAudio(result.reply);
     }
 
