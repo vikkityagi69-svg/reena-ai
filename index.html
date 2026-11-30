@@ -105,7 +105,7 @@
     const skillsBox = document.getElementById("skillsBox");
 
     const MACRO_WEBHOOK = "https://trigger.macrodroid.com/8ac93efd-b0d7-48e9-85db-1fabf4518688/Reena";
-    const GEMINI_MODEL = "gemini-3.8-flash";
+    const GEMINI_MODEL = "gemini-2.5-flash";
     const DEFAULT_PROXY_URL = "https://flat-shadow-ad00.vikkityagi69.workers.dev";
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 
@@ -385,7 +385,7 @@
     }
 
     function parseSkillTeaching(text) {
-      const match = text.match(/jab\s+(?:main|mai)\s+(.+?)\s+(?:bolu|bolun|kahun|kholu|jalau|bujhau|karu)\s+(?:toh|तो)\s+(.+)/i);
+      const match = text.match(/(?:jab|agar)(?:\s+bhi)?\s+(?:main|mai)\s+(.+?)\s+(?:bolu|bolun|kahun|kholu|jalau|bujhau|karu)\s+(?:toh|तो)\s+(.+)/i);
       if (!match) return null;
       return {
         trigger: match[1].trim(),
@@ -416,6 +416,18 @@
         };
       }
 
+      if (lower.includes("whatsapp")) {
+        return { reply: "Abhi WhatsApp kholti hoon jaan, ek second.", action: "open_whatsapp", new_skill: null };
+      }
+      if (lower.includes("youtube")) {
+        return { reply: "Abhi YouTube kholti hoon jaan, ek second.", action: "open_youtube", new_skill: null };
+      }
+      if (lower.includes("volume") && (lower.includes("kam") || lower.includes("down"))) {
+        return { reply: "Volume kam kar rahi hoon jaan.", action: "volume_down", new_skill: null };
+      }
+      if (lower.includes("volume") && (lower.includes("badha") || lower.includes("tez") || lower.includes("up"))) {
+        return { reply: "Volume badha rahi hoon jaan.", action: "volume_up", new_skill: null };
+      }
       if (lower.includes("kaisi ho") || lower.includes("kaise ho")) {
         return { reply: "Main bilkul mast hoon jaan, aap bataiye aaj kaise hain?", action: "none", new_skill: null };
       }
@@ -428,15 +440,6 @@
       if (lower.includes("time") || lower.includes("waqt")) {
         const now = new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
         return { reply: `Abhi ${now} baj rahe hain jaan.`, action: "none", new_skill: null };
-      }
-      if (lower.includes("youtube")) {
-        return { reply: "Abhi YouTube kholti hoon jaan, ek second.", action: "open_youtube", new_skill: null };
-      }
-      if (lower.includes("volume") && (lower.includes("kam") || lower.includes("down"))) {
-        return { reply: "Volume kam kar rahi hoon jaan.", action: "volume_down", new_skill: null };
-      }
-      if (lower.includes("volume") && (lower.includes("badha") || lower.includes("tez") || lower.includes("up"))) {
-        return { reply: "Volume badha rahi hoon jaan.", action: "volume_up", new_skill: null };
       }
 
       return null;
@@ -455,7 +458,7 @@
       if (!apiKey) return fallback;
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 2400);
+      const timer = setTimeout(() => controller.abort(), 4500);
 
       const historyText = chatMemory
         .slice(-5)
@@ -481,7 +484,7 @@
                 }
               ],
               generationConfig: {
-                maxOutputTokens: 65,
+                maxOutputTokens: 70,
                 temperature: 0.55
               }
             })
