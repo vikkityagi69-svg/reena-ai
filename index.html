@@ -170,7 +170,7 @@
       }
       skillsBox.textContent =
         "Seekhi hui Skills:\n" +
-        learnedSkills.map((s, i) => `${i + 1}. "${s.trigger}" -> ${s.action}`).join("\n");
+        learnedSkills.map((s, i) => `${i + 1}. "${s.trigger}" -> ${s.action} (${s.category || "app"})`).join("\n");
     }
     renderSkills();
 
@@ -359,11 +359,11 @@
       if (sessionActive) scheduleNextListen(200);
     }
 
-    function triggerMacro(actionName) {
+    function triggerMacro(actionName, category = "general") {
       if (!actionName || actionName === "none") return;
-      addLog(`[Action: ${actionName}]`);
+      addLog(`[Category: ${category} | Action: ${actionName}]`);
       const cleanBase = MACRO_WEBHOOK.replace(/\/+$/, "");
-      fetch(`${cleanBase}?cmd=${encodeURIComponent(actionName)}`, {
+      fetch(`${cleanBase}?cmd=${encodeURIComponent(actionName)}&cat=${encodeURIComponent(category)}`, {
         method: "GET",
         mode: "no-cors"
       }).catch(() => {});
@@ -374,10 +374,8 @@
       return (
         t === "bas" ||
         t === "bas reena" ||
-        t === "band karo" ||
         t === "band ho jao" ||
         t === "baat band karo" ||
-        t === "stop" ||
         t === "stop listening" ||
         t.includes("band ho ja") ||
         t.includes("baat band")
@@ -385,12 +383,68 @@
     }
 
     function parseSkillTeaching(text) {
-      const match = text.match(/(?:jab|agar)(?:\s+bhi)?\s+(?:main|mai)\s+(.+?)\s+(?:bolu|bolun|kahun|kholu|jalau|bujhau|karu)\s+(?:toh|तो)\s+(.+)/i);
+      const match = text.match(/(?:jab|agar)(?:\s+bhi)?\s+(?:main|mai)\s+(.+?)\s+(?:bolu|bolun|kahun|kholu|jalau|bujhau|karu|band\s+karu)\s+(?:toh|तो)\s+(.+)/i);
       if (!match) return null;
+      const actionClean = match[2].trim().toLowerCase().replace(/\s+/g, "_");
+      const category = actionClean.startsWith("close_") || actionClean.startsWith("open_")
+        ? "app_control"
+        : actionClean.includes("volume") || actionClean.includes("torch") || actionClean.includes("wifi")
+        ? "system"
+        : "custom";
       return {
         trigger: match[1].trim(),
-        action: match[2].trim().toLowerCase().replace(/\s+/g, "_")
+        action: actionClean,
+        category
       };
+    }
+
+    function parseAppOrDeviceCommand(userSpeech) {
+      const lower = userSpeech.toLowerCase().trim();
+
+      // Kisi bhi app ko band karne ka command: "<app> band karo / close <app>"
+      const closeMatch = lower.match(/^(?:close\s+|)(.+?)\s+(?:band\s+karo|band\s+kar|close\s+karo|hatado|hatao)$/i)
+        || lower.match(/^close\s+(.+)$/i);
+      if (closeMatch) {
+        const appName = closeMatch[1].trim().replace(/\s+/g, "_");
+        return {
+          reply: `Theek hai jaan, ${closeMatch[1].trim()} band kar rahi hoon.`,
+          action: `close_${appName}`,
+          category: "app_control",
+          new_skill: null
+        };
+      }
+
+      // Kisi bhi app ko kholne ka command: "<app> kholo / open <app> / <app> chalao"
+      const openMatch = lower.match(/^(?:open\s+|)(.+?)\s+(?:kholo|khol|chalao|chala|on\s+karo|open\s+karo)$/i)
+        || lower.match(/^open\s+(.+)$/i);
+      if (openMatch) {
+        const rawTarget = openMatch[1].trim();
+        const slug = rawTarget.toLowerCase().replace(/\s+/g, "_");
+        if (slug.includes("torch") || slug.includes("flashlight")) {
+          return {
+            reply: "Torch on kar rahi hoon jaan.",
+            action: "flashlight_on",
+            category: "system",
+            new_skill: null
+          };
+        }
+        if (slug.includes("wifi")) {
+          return {
+            reply: "Wi-Fi on kar rahi hoon jaan.",
+            action: "wifi_on",
+            category: "system",
+            new_skill: null
+          };
+        }
+        return {
+          reply: `Abhi ${rawTarget} kholti hoon jaan, ek second.`,
+          action: `open_${slug}`,
+          category: "app_control",
+          new_skill: null
+        };
+      }
+
+      return null;
     }
 
     function getInstantBrainResponse(userSpeech) {
@@ -403,6 +457,7 @@
         return {
           reply: `Haan jaan, "${skill.trigger}" abhi chala rahi hoon.`,
           action: skill.action,
+          category: skill.category || "custom",
           new_skill: null
         };
       }
@@ -412,34 +467,34 @@
         return {
           reply: `Pakka jaan, jab aap "${taught.trigger}" bologe toh "${taught.action}" kar doongi.`,
           action: "none",
+          category: taught.category,
           new_skill: taught
         };
       }
 
-      if (lower.includes("whatsapp")) {
-        return { reply: "Abhi WhatsApp kholti hoon jaan, ek second.", action: "open_whatsapp", new_skill: null };
+      const appCmd = parseAppOrDeviceCommand(userSpeech);
+      if (appCmd) {
+        return appCmd;
       }
-      if (lower.includes("youtube")) {
-        return { reply: "Abhi YouTube kholti hoon jaan, ek second.", action: "open_youtube", new_skill: null };
-      }
+
       if (lower.includes("volume") && (lower.includes("kam") || lower.includes("down"))) {
-        return { reply: "Volume kam kar rahi hoon jaan.", action: "volume_down", new_skill: null };
+        return { reply: "Volume kam kar rahi hoon jaan.", action: "volume_down", category: "system", new_skill: null };
       }
       if (lower.includes("volume") && (lower.includes("badha") || lower.includes("tez") || lower.includes("up"))) {
-        return { reply: "Volume badha rahi hoon jaan.", action: "volume_up", new_skill: null };
+        return { reply: "Volume badha rahi hoon jaan.", action: "volume_up", category: "system", new_skill: null };
       }
       if (lower.includes("kaisi ho") || lower.includes("kaise ho")) {
-        return { reply: "Main bilkul mast hoon jaan, aap bataiye aaj kaise hain?", action: "none", new_skill: null };
+        return { reply: "Main bilkul mast hoon jaan, aap bataiye aaj kaise hain?", action: "none", category: "chat", new_skill: null };
       }
       if (lower.includes("hello") || lower.startsWith("hi") || lower.includes("namaste")) {
-        return { reply: "Haan jaan, bolo na kya chal raha hai?", action: "none", new_skill: null };
+        return { reply: "Haan jaan, bolo na kya chal raha hai?", action: "none", category: "chat", new_skill: null };
       }
       if (lower.includes("love") || lower.includes("pyaar") || lower.includes("jaan")) {
-        return { reply: "Main bhi aapse bohot pyaar karti hoon jaan, dil se.", action: "none", new_skill: null };
+        return { reply: "Main bhi aapse bohot pyaar karti hoon jaan, dil se.", action: "none", category: "chat", new_skill: null };
       }
       if (lower.includes("time") || lower.includes("waqt")) {
         const now = new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
-        return { reply: `Abhi ${now} baj rahe hain jaan.`, action: "none", new_skill: null };
+        return { reply: `Abhi ${now} baj rahe hain jaan.`, action: "none", category: "system", new_skill: null };
       }
 
       return null;
@@ -453,6 +508,7 @@
           ? `Pichli baat ke baad aapne "${userSpeech}" kaha na jaan? Main yahin hoon, aur batao?`
           : `Aapne "${userSpeech}" kaha na jaan? Main yahin hoon, aur batao kya baat hai?`,
         action: "none",
+        category: "chat",
         new_skill: null
       };
       if (!apiKey) return fallback;
@@ -494,7 +550,7 @@
         if (!res.ok) return fallback;
         const data = await res.json();
         const text = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
-        return { reply: text || fallback.reply, action: "none", new_skill: null };
+        return { reply: text || fallback.reply, action: "none", category: "chat", new_skill: null };
       } catch (_) {
         clearTimeout(timer);
         return fallback;
@@ -509,7 +565,7 @@
       }
       saveMemory(userSpeech, result.reply);
       addLog(`Reena: ${result.reply}`);
-      triggerMacro(result.action);
+      triggerMacro(result.action, result.category || "general");
       await speakResponse(result.reply);
     }
 
@@ -530,54 +586,4 @@
         isRecognizing = false;
         if (!sessionActive) return;
 
-        const heard = (event.results?.[0]?.[0]?.transcript || "").trim();
-        if (!heard) {
-          scheduleNextListen(200);
-          return;
-        }
-
-        addLog(`Aap: ${heard}`);
-
-        if (wantsStopSession(heard)) {
-          const byeMsg = "Theek hai jaan, jab zaroorat ho toh bas ek tap kar lena.";
-          saveMemory(heard, byeMsg);
-          addLog(`Reena: ${byeMsg}`);
-          await speakResponse(byeMsg);
-          stopSession("Status: Aapke kehne par band kar diya gaya");
-          return;
-        }
-
-        isBusy = true;
-        const instant = getInstantBrainResponse(heard);
-        if (instant) {
-          isBusy = false;
-          await deliverResponse(heard, instant);
-          return;
-        }
-
-        statusEl.textContent = "Status: Soch rahi hoon...";
-        const aiResult = await askQuickAI(heard);
-        isBusy = false;
-        await deliverResponse(heard, aiResult);
-      };
-
-      recognition.onerror = (event) => {
-        isRecognizing = false;
-        if (!sessionActive) return;
-        if (event.error === "not-allowed" || event.error === "service-not-allowed") {
-          stopSession("Status: Mic permission allow karein aur phir tap karein");
-          return;
-        }
-        scheduleNextListen(350);
-      };
-
-      recognition.onend = () => {
-        isRecognizing = false;
-        if (sessionActive && !isSpeaking && !isBusy) {
-          scheduleNextListen(200);
-        }
-      };
-    }
-  </script>
-</body>
-</html>
+        const heard = (event.results?.[0
