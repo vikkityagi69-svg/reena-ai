@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Reena AI — Fast</title>
+  <title>Reena AI — Instant</title>
   <style>
     body {
       font-family: system-ui, sans-serif;
@@ -71,16 +71,16 @@
 </head>
 <body>
   <div class="card">
-    <h2>Reena AI — Fast</h2>
+    <h2>Reena AI — Instant</h2>
 
-    <input type="password" id="apiKeyInput" placeholder="Gemini API Key yahan dalein" />
+    <input type="password" id="apiKeyInput" placeholder="Gemini API Key (optional)" />
     <button class="secondary" id="saveKeyBtn">API Key Save Karein</button>
 
     <button id="talkBtn">Reena se Baat Karein</button>
     <div id="status">Status: Ready</div>
 
     <div id="skillsBox">Seekhi hui Skills: Abhi koi custom skill nahi hai.</div>
-    <div id="log">Reena: Haan ji, main aa gayi. Bataiye aaj kya karna hai?</div>
+    <div id="log">Reena: Haan ji jaan, main turant ready hoon. Boliye?</div>
   </div>
 
   <script>
@@ -123,35 +123,33 @@
       window.speechSynthesis.cancel();
       const utter = new SpeechSynthesisUtterance(text);
       utter.lang = "hi-IN";
-      utter.rate = 1.05;
+      utter.rate = 1.2;
       utter.pitch = 1.08;
       window.speechSynthesis.speak(utter);
     }
 
-    async function triggerMacro(actionName) {
+    function triggerMacro(actionName) {
       if (!actionName || actionName === "none") return;
       addLog(`[Action: ${actionName}]`);
-      try {
-        await fetch(`${MACRO_WEBHOOK}?cmd=${encodeURIComponent(actionName)}`, {
-          method: "GET",
-          mode: "no-cors"
-        });
-      } catch (_) {}
+      fetch(`${MACRO_WEBHOOK}?cmd=${encodeURIComponent(actionName)}`, {
+        method: "GET",
+        mode: "no-cors"
+      }).catch(() => {});
     }
 
-    // Agar user khud koi skill sikhana chahe: "jab main X bolu toh Y"
     function parseSkillTeaching(text) {
       const match = text.match(/jab\s+(?:main|mai)\s+(.+?)\s+(?:bolu|bolun|kahun)\s+(?:toh|तो)\s+(.+)/i);
       if (!match) return null;
-      const trigger = match[1].trim();
-      const action = match[2].trim().toLowerCase().replace(/\s+/g, "_");
-      return { trigger, action };
+      return {
+        trigger: match[1].trim(),
+        action: match[2].trim().toLowerCase().replace(/\s+/g, "_")
+      };
     }
 
-    function instantLocalCheck(userSpeech) {
+    function getInstantBrainResponse(userSpeech) {
       const lower = userSpeech.toLowerCase().trim();
 
-      // 1. Seekhi hui skill turant chalao
+      // 1. Seekhi hui skill turant
       const skill = learnedSkills.find(
         (s) => s.trigger && lower.includes(s.trigger.toLowerCase())
       );
@@ -163,60 +161,66 @@
         };
       }
 
-      // 2. Nayi skill sikhne ka direct pattern
+      // 2. Nayi skill sikhana
       const taught = parseSkillTeaching(userSpeech);
       if (taught) {
         return {
-          reply: `Samajh gayi jaan, ab "${taught.trigger}" bolne par "${taught.action}" yaad rakhoongi.`,
+          reply: `Pakka jaan, "${taught.trigger}" bolne par "${taught.action}" yaad rakhoongi.`,
           action: "none",
           new_skill: taught
         };
       }
 
-      // 3. Common baatein turant jawab
+      // 3. Common baatein aur commands
       if (lower.includes("kaisi ho") || lower.includes("kaise ho")) {
-        return { reply: "Main bilkul theek hoon jaan, aap bataiye?", action: "none", new_skill: null };
+        return { reply: "Main bilkul mast hoon jaan, aap bataiye?", action: "none", new_skill: null };
       }
-      if (lower === "hi" || lower === "hello" || lower.startsWith("hello reena")) {
-        return { reply: "Hi jaan, bolo na kya chahiye?", action: "none", new_skill: null };
+      if (lower.includes("hello") || lower.startsWith("hi") || lower.includes("namaste")) {
+        return { reply: "Haan jaan, bolo na?", action: "none", new_skill: null };
+      }
+      if (lower.includes("love") || lower.includes("pyaar") || lower.includes("jaan")) {
+        return { reply: "Main bhi aapse bohot pyaar karti hoon jaan.", action: "none", new_skill: null };
+      }
+      if (lower.includes("time") || lower.includes("waqt")) {
+        const now = new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" });
+        return { reply: `Abhi ${now} baj rahe hain jaan.`, action: "none", new_skill: null };
+      }
+      if (lower.includes("youtube")) {
+        return { reply: "Abhi YouTube kholti hoon jaan.", action: "open_youtube", new_skill: null };
+      }
+      if (lower.includes("volume") && (lower.includes("kam") || lower.includes("down"))) {
+        return { reply: "Volume kam kar rahi hoon jaan.", action: "volume_down", new_skill: null };
+      }
+      if (lower.includes("volume") && (lower.includes("badha") || lower.includes("tez") || lower.includes("up"))) {
+        return { reply: "Volume badha rahi hoon jaan.", action: "volume_up", new_skill: null };
       }
 
       return null;
     }
 
-    function fastFallbackReply(userSpeech) {
-      const lower = userSpeech.toLowerCase();
-      if (lower.includes("skill")) {
-        return {
-          reply: "Haan jaan, aap bolo 'jab main [word] bolu toh [action]', main turant seekh loongi.",
-          action: "none",
-          new_skill: null
-        };
+    function deliverResponse(result) {
+      if (result.new_skill && result.new_skill.trigger && result.new_skill.action) {
+        learnedSkills.push(result.new_skill);
+        localStorage.setItem("reena_skills", JSON.stringify(learnedSkills));
+        renderSkills();
       }
-      return {
-        reply: "Main sun rahi hoon jaan, ek baar aur boliye na.",
+      addLog(`Reena: ${result.reply}`);
+      speak(result.reply);
+      triggerMacro(result.action);
+      statusEl.textContent = "Status: Ready";
+    }
+
+    async function askUltraFastAI(userSpeech) {
+      const apiKey = localStorage.getItem("reena_api_key");
+      const fallback = {
+        reply: "Main sun rahi hoon jaan, bolo na kya chahiye?",
         action: "none",
         new_skill: null
       };
-    }
-
-    async function askFastAI(userSpeech) {
-      const apiKey = localStorage.getItem("reena_api_key");
-      if (!apiKey) {
-        return {
-          reply: "Jaan, pehle upar Gemini API key save kar do.",
-          action: "none",
-          new_skill: null
-        };
-      }
+      if (!apiKey) return fallback;
 
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 3500);
-
-      const prompt = `Tum Reena ho, ek caring wife/partner jaisi Hinglish assistant. Chhota, pyara aur seedha jawab do.
-Skills: ${JSON.stringify(learnedSkills)}
-Sirf JSON do: {"reply":"...","action":"none","new_skill":null}
-User: "${userSpeech}"`;
+      const timer = setTimeout(() => controller.abort(), 900);
 
       try {
         const res = await fetch(
@@ -226,33 +230,31 @@ User: "${userSpeech}"`;
             headers: { "Content-Type": "application/json" },
             signal: controller.signal,
             body: JSON.stringify({
-              contents: [{ role: "user", parts: [{ text: prompt }] }],
+              contents: [
+                {
+                  role: "user",
+                  parts: [
+                    {
+                      text: `Reena (caring Hinglish partner) ka 1 chhota pyara jawab do. User: "${userSpeech}"`
+                    }
+                  ]
+                }
+              ],
               generationConfig: {
-                responseMimeType: "application/json",
-                maxOutputTokens: 120,
-                temperature: 0.5
+                maxOutputTokens: 45,
+                temperature: 0.3
               }
             })
           }
         );
         clearTimeout(timer);
-
-        if (!res.ok) return fastFallbackReply(userSpeech);
+        if (!res.ok) return fallback;
         const data = await res.json();
-        const raw = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "")
-          .replace(/```json|```/gi, "")
-          .trim();
-        const match = raw.match(/\{[\s\S]*\}/);
-        const parsed = JSON.parse(match ? match[0] : raw);
-
-        return {
-          reply: parsed.reply || fastFallbackReply(userSpeech).reply,
-          action: parsed.action || "none",
-          new_skill: parsed.new_skill || null
-        };
+        const text = (data?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+        return { reply: text || fallback.reply, action: "none", new_skill: null };
       } catch (_) {
         clearTimeout(timer);
-        return fastFallbackReply(userSpeech);
+        return fallback;
       }
     }
 
@@ -272,19 +274,15 @@ User: "${userSpeech}"`;
         const heard = event.results[0][0].transcript;
         addLog(`Aap: ${heard}`);
 
-        const localHit = instantLocalCheck(heard);
-        const result = localHit || (await askFastAI(heard));
-
-        if (result.new_skill && result.new_skill.trigger && result.new_skill.action) {
-          learnedSkills.push(result.new_skill);
-          localStorage.setItem("reena_skills", JSON.stringify(learnedSkills));
-          renderSkills();
+        const instant = getInstantBrainResponse(heard);
+        if (instant) {
+          deliverResponse(instant);
+          return;
         }
 
-        addLog(`Reena: ${result.reply}`);
-        speak(result.reply);
-        await triggerMacro(result.action);
-        statusEl.textContent = "Status: Ready";
+        statusEl.textContent = "Status: Instant reply...";
+        const aiResult = await askUltraFastAI(heard);
+        deliverResponse(aiResult);
       };
 
       recognition.onerror = (event) => {
