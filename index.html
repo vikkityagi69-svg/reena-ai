@@ -204,7 +204,7 @@
     }
 
     function startListeningNow() {
-      if (!recognition || !sessionActive || isSpeaking || isBusy || isRecognizing) return;
+      if (!recognition || !sessionActive || isSpeaking || isBusy || isRecognizing || document.hidden) return;
       clearRestartTimer();
       try {
         recognition.start();
@@ -217,7 +217,7 @@
 
     function scheduleNextListen(delay = 250) {
       clearRestartTimer();
-      if (!sessionActive || isSpeaking || isBusy) return;
+      if (!sessionActive || isSpeaking || isBusy || document.hidden) return;
       restartTimer = setTimeout(() => {
         startListeningNow();
       }, delay);
@@ -274,7 +274,7 @@
       statusEl.textContent = "Status: Reena bol rahi hai...";
       await speakBrowser(text);
       isSpeaking = false;
-      if (sessionActive) scheduleNextListen(200);
+      if (sessionActive && !document.hidden) scheduleNextListen(200);
     }
 
     function triggerMacro(actionName, category = "general") {
@@ -283,7 +283,8 @@
       const cleanBase = MACRO_WEBHOOK.replace(/\/+$/, "");
       fetch(`${cleanBase}?cmd=${encodeURIComponent(actionName)}&cat=${encodeURIComponent(category)}`, {
         method: "GET",
-        mode: "no-cors"
+        mode: "no-cors",
+        keepalive: true
       }).catch(() => {});
     }
 
@@ -485,6 +486,21 @@
       await speakResponse(result.reply);
     }
 
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        clearRestartTimer();
+        if (recognition && isRecognizing) {
+          try { recognition.stop(); } catch (_) {}
+          isRecognizing = false;
+        }
+        if (sessionActive) {
+          statusEl.textContent = "Status: Background mein (Wapas aate hi sunegi)";
+        }
+      } else if (sessionActive && !isSpeaking && !isBusy) {
+        scheduleNextListen(250);
+      }
+    });
+
     if (!recognition) {
       statusEl.textContent = "Status: Chrome browser use karein.";
     } else {
@@ -535,7 +551,7 @@
 
       recognition.onerror = (event) => {
         isRecognizing = false;
-        if (!sessionActive) return;
+        if (!sessionActive || document.hidden) return;
         if (event.error === "not-allowed" || event.error === "service-not-allowed") {
           stopSession("Status: Mic permission allow karein aur phir tap karein");
           return;
@@ -545,10 +561,19 @@
 
       recognition.onend = () => {
         isRecognizing = false;
-        if (sessionActive && !isSpeaking && !isBusy) {
+        if (sessionActive && !isSpeaking && !isBusy && !document.hidden) {
           scheduleNextListen(200);
         }
       };
+
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("autostart") === "1") {
+        sessionActive = true;
+        updateButtonUI();
+        setTimeout(() => {
+          startListeningNow();
+        }, 400);
+      }
     }
   </script>
 </body>
